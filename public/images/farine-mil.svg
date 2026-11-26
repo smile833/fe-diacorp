@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" fill="none">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#D4AF37" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#0a0a0a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="260" rx="20" fill="#0d0d0f"/>
+  <rect width="400" height="260" rx="20" fill="url(#g)"/>
+  <circle cx="200" cy="118" r="70" stroke="#D4AF37" stroke-opacity="0.28" stroke-width="1.5"/>
+  <path d="M200 175V66" stroke="#D4AF37" stroke-width="2.4" stroke-linecap="round"/>
+  <ellipse cx="186" cy="92" rx="8" ry="12" transform="rotate(-25 186 92)" fill="#161618" stroke="#D4AF37" stroke-width="2"/>
+  <ellipse cx="214" cy="92" rx="8" ry="12" transform="rotate(25 214 92)" fill="#161618" stroke="#D4AF37" stroke-width="2"/>
+  <ellipse cx="182" cy="118" rx="9" ry="13" transform="rotate(-28 182 118)" fill="#161618" stroke="#D4AF37" stroke-width="2"/>
+  <ellipse cx="218" cy="118" rx="9" ry="13" transform="rotate(28 218 118)" fill="#161618" stroke="#D4AF37" stroke-width="2"/>
+  <ellipse cx="184" cy="144" rx="8" ry="12" transform="rotate(-24 184 144)" fill="#161618" stroke="#D4AF37" stroke-width="2"/>
+  <ellipse cx="216" cy="144" rx="8" ry="12" transform="rotate(24 216 144)" fill="#161618" stroke="#D4AF37" stroke-width="2"/>
+  <circle cx="200" cy="64" r="5" fill="#f6e29c"/>
+  <text x="200" y="212" text-anchor="middle" fill="#D4AF37" font-family="Georgia, serif" font-size="13" letter-spacing="3">FARINE DE MIL</text>
+</svg>
