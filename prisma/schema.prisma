@@ -3,78 +3,40 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
-}
-
-enum RoleUtilisateur {
-  ADMIN
-  CLIENT
-}
-
-enum CategorieProduit {
-  POULET
-  MIL
-}
-
-enum UniteProduit {
-  UNITE
-  SAC_100KG
-  KG
-}
-
-enum StatutCommande {
-  EN_ATTENTE
-  PAYEE
-  LIVREE
-}
-
-model Utilisateur {
-  id              String          @id @default(cuid())
-  email           String          @unique
-  nom             String
-  role            RoleUtilisateur @default(CLIENT)
-  commandesClient Commande[]      @relation("ClientCommandes")
-  commandesGerees Commande[]      @relation("UtilisateurCommandes")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Produit {
-  id              String           @id @default(cuid())
-  nom             String
-  description     String           @default("")
-  categorie       CategorieProduit
-  prix            Int
-  unite           UniteProduit
-  stockDisponible Float            @default(0)
-  mortalite       Int              @default(0)
-  lignesCommande  LigneCommande[]
+  id        Int    @id @default(autoincrement())
+  nom       String
+  categorie String
+  prix      Int
+  unite     String
+  stock     Int    @default(0)
+}
+
+model Client {
+  id        Int     @id @default(autoincrement())
+  nom       String
+  telephone String
+  email     String? @unique
 }
 
 model Commande {
-  id                   String          @id @default(cuid())
-  clientId             String
-  utilisateurId        String?
-  statut               StatutCommande  @default(EN_ATTENTE)
-  total                Int
-  referenceMobileMoney String?         @unique
-  dateCreation         DateTime        @default(now())
-  client               Utilisateur     @relation("ClientCommandes", fields: [clientId], references: [id])
-  utilisateur          Utilisateur?    @relation("UtilisateurCommandes", fields: [utilisateurId], references: [id])
-  lignes               LigneCommande[]
-}
-
-model LigneCommande {
-  id           String   @id @default(cuid())
-  commandeId   String
-  produitId    String
-  quantite     Float
-  prixUnitaire Int
-  commande     Commande @relation(fields: [commandeId], references: [id], onDelete: Cascade)
-  produit      Produit  @relation(fields: [produitId], references: [id])
+  id         Int      @id @default(autoincrement())
+  clientNom  String
+  produitNom String
+  quantite   Int
+  montant    Int
+  statut     String   @default("En attente")
+  reference  String?
+  createdAt  DateTime @default(now())
 }
 
 model Depense {
-  id          String   @id @default(cuid())
+  id          Int      @id @default(autoincrement())
   description String
   categorie   String
   montant     Int
