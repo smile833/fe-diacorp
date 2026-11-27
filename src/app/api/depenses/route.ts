@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCurrentUserWithRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -21,11 +22,20 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const { profile } = await getCurrentUserWithRole();
+  if (!profile || !["ADMIN", "ELEVEUR"].includes(profile.role)) {
+    return NextResponse.json(
+      { error: "Accès refusé. Connectez-vous en tant qu'Éleveur ou Admin." },
+      { status: 403 }
+    );
+  }
+
   let body: {
     description?: string;
     categorie?: string;
     montant?: number;
     date?: string;
+    recuUrl?: string | null;
   };
   try {
     body = await request.json();
@@ -35,8 +45,10 @@ export async function POST(request: Request) {
 
   const description = body.description?.trim();
   const categorie = body.categorie?.trim();
-  const montant = Number(body.montant);
+  const montant = Math.round(Number(body.montant));
   const date = body.date ? new Date(body.date) : new Date();
+  const recuUrl = body.recuUrl ? String(body.recuUrl).trim() : null;
+
   if (
     !description ||
     !categorie ||
@@ -45,14 +57,24 @@ export async function POST(request: Request) {
     Number.isNaN(date.getTime())
   ) {
     return NextResponse.json(
-      { error: "Description, catégorie, montant positif et date valide sont requis." },
+      {
+        error:
+          "Description, catégorie, montant positif et date valide sont requis.",
+      },
       { status: 400 }
     );
   }
 
   try {
     const depense = await prisma.depense.create({
-      data: { description, categorie, montant, date },
+      data: {
+        description,
+        categorie,
+        montant,
+        date,
+        recuUrl,
+        auteurEmail: profile.email,
+      },
     });
     return NextResponse.json({ depense }, { status: 201 });
   } catch (error) {

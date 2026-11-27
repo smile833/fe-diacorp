@@ -1,150 +1,121 @@
-import { StatutCommande } from "@prisma/client";
-import { NextResponse } from "next/server";
-import { ErreurCommande, creerCommande } from "@/lib/commandes";
+import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUserWithRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-const statuts = Object.values(StatutCommande);
-
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1);
-  const parPage = 10;
-  const statut = searchParams.get("statut");
-  if (statut && !statuts.includes(statut as StatutCommande)) {
-    return NextResponse.json({ error: "Statut de commande invalide." }, { status: 400 });
-  }
-
-  const where = statut ? { statut: statut as StatutCommande } : {};
-
+export async function GET(request: NextRequest) {
   try {
-    const [commandes, total, chiffreAffaires] = await Promise.all([
-      prisma.commande.findMany({
-        where,
-        include: {
-          client: { select: { id: true, nom: true, email: true } },
-          lignes: { include: { produit: true } },
-        },
-        orderBy: { dateCreation: "desc" },
-        skip: (page - 1) * parPage,
-        take: parPage,
-      }),
-      prisma.commande.count({ where }),
-      prisma.commande.aggregate({
-        where: { statut: StatutCommande.PAYEE },
-        _sum: { total: true },
-      }),
-    ]);
+    const { searchParams } = new URL(request.url);
+    const statut = searchParams.get("statut")?.trim();
 
-    return NextResponse.json({
-      commandes,
-      total,
-      page,
-      parPage,
-      totalPages: Math.max(1, Math.ceil(total / parPage)),
-      chiffreAffaires: chiffreAffaires._sum.total ?? 0,
+    const commandes = await prisma.commande.findMany({
+      where: statut && statut !== "Tous" ? { statut } : undefined,
+      orderBy: { createdAt: "desc" },
     });
+    return NextResponse.json(commandes);
   } catch (error) {
     console.error("GET /api/commandes error:", error);
-    return NextResponse.json(
-      { error: "Impossible de récupérer les commandes." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Erreur de lecture" }, { status: 500 });
   }
 }
 
-export async function POST(request: Request) {
-  let body: {
-    nomClient?: string;
-    emailClient?: string;
-    produitId?: string;
-    quantite?: number;
-    articles?: Array<{ produitId: string; quantite: number }>;
-  };
+export async function POST(request: NextRequest) {
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps JSON invalide." }, { status: 400 });
-  }
+    const body = await request.json();
+    const clientNom = String(body.clientNom || "Client Boutique").trim();
+    const produitNom = String(body.produitNom || "").trim();
+    const produitId = body.produitId ? Number(body.produitId) : null;
+    const quantite = Math.max(1, Math.round(Number(body.quantite || 1)));
+    const reference = body.reference ? String(body.reference).trim() : null;
+    const telephone = body.telephone ? String(body.telephone).trim() : null;
 
-  const articles =
-    body.articles ??
-    (body.produitId ? [{ produitId: body.produitId, quantite: Number(body.quantite) }] : []);
-
-  try {
-    const commande = await creerCommande({
-      nomClient: body.nomClient ?? "",
-      emailClient: body.emailClient ?? "",
-      articles,
-    });
-    return NextResponse.json({ commande }, { status: 201 });
-  } catch (error) {
-    if (error instanceof ErreurCommande) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    console.error("POST /api/commandes error:", error);
-    return NextResponse.json(
-      { error: "Erreur lors de la création de la commande." },
-      { status: 500 }
-    );
-  }
-}
-
-export async function PATCH(request: Request) {
-  let body: {
-    commandeId?: string;
-    statut?: string;
-    referenceMobileMoney?: string;
-  };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Corps JSON invalide." }, { status: 400 });
-  }
-
-  const commandeId = body.commandeId?.trim();
-  const reference = body.referenceMobileMoney?.trim();
-  if (!commandeId || (!body.statut && !reference)) {
-    return NextResponse.json(
-      { error: "Une commande et une modification sont requises." },
-      { status: 400 }
-    );
-  }
-  if (body.statut && !statuts.includes(body.statut as StatutCommande)) {
-    return NextResponse.json({ error: "Statut de commande invalide." }, { status: 400 });
-  }
-  if (body.referenceMobileMoney !== undefined && (!reference || reference.length < 4)) {
-    return NextResponse.json(
-      { error: "La référence Mobile Money doit contenir au moins 4 caractères." },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const commande = await prisma.commande.findUnique({
-      where: { id: commandeId },
-    });
-    if (!commande) {
-      return NextResponse.json({ error: "Commande introuvable." }, { status: 404 });
-    }
-    if (body.statut === StatutCommande.PAYEE && !commande.referenceMobileMoney && !reference) {
+    if (!produitNom && !produitId) {
       return NextResponse.json(
-        { error: "Une référence Mobile Money est requise avant validation du paiement." },
+        { error: "Le produit commandé est requis." },
         { status: 400 }
       );
     }
 
-    const updated = await prisma.commande.update({
-      where: { id: commandeId },
-      data: {
-        ...(body.statut ? { statut: body.statut as StatutCommande } : {}),
-        ...(reference ? { referenceMobileMoney: reference } : {}),
-      },
-      include: {
-        client: { select: { id: true, nom: true, email: true } },
-        lignes: { include: { produit: true } },
-      },
+    const commande = await prisma.$transaction(async (tx) => {
+      const produit = produitId
+        ? await tx.produit.findUnique({ where: { id: produitId } })
+        : await tx.produit.findFirst({ where: { nom: produitNom } });
+
+      let finalProduitNom = produitNom;
+      let finalMontant = Math.round(Number(body.montant || 0));
+
+      if (produit) {
+        if (produit.stock < quantite) {
+          throw new Error(
+            `Stock insuffisant pour ${produit.nom} (disponible : ${produit.stock}).`
+          );
+        }
+        await tx.produit.update({
+          where: { id: produit.id },
+          data: { stock: { decrement: quantite } },
+        });
+        finalProduitNom = produit.nom;
+        finalMontant = produit.prix * quantite;
+      } else if (finalMontant <= 0) {
+        throw new Error("Montant de commande invalide.");
+      }
+
+      if (telephone) {
+        const existingClient = await tx.client.findFirst({
+          where: { telephone },
+        });
+        if (!existingClient) {
+          await tx.client.create({
+            data: { nom: clientNom, telephone },
+          });
+        }
+      }
+
+      return tx.commande.create({
+        data: {
+          clientNom,
+          produitNom: finalProduitNom,
+          quantite,
+          montant: finalMontant,
+          reference,
+          statut: reference ? "Payée (MoMo)" : "En attente",
+        },
+      });
     });
-    return NextResponse.json({ commande: updated });
+
+    return NextResponse.json({ success: true, commande }, { status: 201 });
+  } catch (error) {
+    console.error("POST /api/commandes error:", error);
+    const message =
+      error instanceof Error ? error.message : "Erreur serveur lors de la commande";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const { profile } = await getCurrentUserWithRole();
+    if (!profile || !["ADMIN", "ELEVEUR"].includes(profile.role)) {
+      return NextResponse.json({ error: "Accès non autorisé." }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return NextResponse.json({ error: "ID commande invalide." }, { status: 400 });
+    }
+
+    const data: { statut?: string; reference?: string | null } = {};
+    if (body.statut) data.statut = String(body.statut).trim();
+    if (body.reference !== undefined) {
+      data.reference = body.reference ? String(body.reference).trim() : null;
+    }
+
+    const commande = await prisma.commande.update({
+      where: { id },
+      data,
+    });
+
+    return NextResponse.json({ success: true, commande });
   } catch (error) {
     console.error("PATCH /api/commandes error:", error);
     return NextResponse.json(

@@ -8,6 +8,16 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model Utilisateur {
+  id         String   @id @default(cuid())
+  supabaseId String?  @unique
+  email      String   @unique
+  nom        String
+  role       String   @default("CLIENT")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
 model Produit {
   id        Int    @id @default(autoincrement())
   nom       String
@@ -40,5 +50,7 @@ model Depense {
   description String
   categorie   String
   montant     Int
+  recuUrl     String?
+  auteurEmail String?
   date        DateTime @default(now())
 }

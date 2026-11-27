@@ -7,6 +7,7 @@ import {
   Award,
   BarChart3,
   Bird,
+  LogIn,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -61,6 +62,13 @@ export default function LandingPage() {
           >
             <ShoppingBag className="h-4 w-4" />
             Espace Client
+          </Link>
+          <Link
+            href="/login"
+            className="hidden sm:inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 py-2.5 text-sm font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20"
+          >
+            <LogIn className="h-4 w-4" />
+            Connexion
           </Link>
           <Link
             href="/admin"
@@ -258,7 +266,7 @@ export default function LandingPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#f6e29c]">
                   <BarChart3 className="h-4 w-4 text-[#D4AF37]" />
-                  Pilotage SQLite + Prisma
+                  Pilotage Supabase + Prisma
                 </span>
               </div>
             </div>

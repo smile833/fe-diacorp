@@ -1,7 +1,16 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { useState, useEffect } from 'react';
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  LogIn,
+  ShieldCheck,
+  ShoppingCart,
+  X,
+} from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
+import { formatFCFA } from "@/lib/format";
 
 interface Produit {
   id: number;
@@ -12,145 +21,262 @@ interface Produit {
   stock: number;
 }
 
+const CATEGORIES = [
+  { key: "Tous", label: "Tous" },
+  { key: "Chair", label: "Chair" },
+  { key: "Poussin", label: "Poussins" },
+  { key: "Reproducteur", label: "Reproducteurs" },
+  { key: "Œuf", label: "Œufs" },
+  { key: "Mil", label: "Mil" },
+  { key: "Service", label: "Services" },
+];
+
 export default function ClientPage() {
   const [produits, setProduits] = useState<Produit[]>([]);
   const [chargement, setChargement] = useState(true);
-  const [filtreActif, setFiltreActif] = useState('Tous');
+  const [erreurChargement, setErreurChargement] = useState("");
+  const [filtreActif, setFiltreActif] = useState("Tous");
   const [panier, setPanier] = useState(0);
 
-  // Récupération des produits depuis la base de données Supabase
+  const [produitSelectionne, setProduitSelectionne] = useState<Produit | null>(
+    null
+  );
+  const [clientNom, setClientNom] = useState("");
+  const [telephone, setTelephone] = useState("");
+  const [quantite, setQuantite] = useState(1);
+  const [reference, setReference] = useState("");
+  const [commandeEnCours, setCommandeEnCours] = useState(false);
+  const [commandeErreur, setCommandeErreur] = useState("");
+  const [commandeSucces, setCommandeSucces] = useState("");
+
+  async function chargerProduits() {
+    const res = await fetch("/api/produits");
+    const data = await res.json();
+    if (!res.ok || !Array.isArray(data)) {
+      throw new Error(data?.error || "Impossible de charger le catalogue.");
+    }
+    setProduits(data);
+    setErreurChargement("");
+  }
+
   useEffect(() => {
-    fetch('/api/produits')
-      .then((res) => res.json())
-      .then((data) => {
-        setProduits(data);
-        setChargement(false);
+    let active = true;
+    fetch("/api/produits")
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data)) {
+          throw new Error(data?.error || "Impossible de charger le catalogue.");
+        }
+        if (active) {
+          setProduits(data);
+          setErreurChargement("");
+        }
       })
       .catch((err) => {
-        console.error("Erreur de chargement", err);
-        setChargement(false);
+        if (active) {
+          setErreurChargement(
+            err instanceof Error ? err.message : "Erreur de chargement."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setChargement(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Fonction pour passer une commande
-  const handleCommander = async (produit: Produit) => {
+  function ouvrirModalCommande(produit: Produit) {
+    setProduitSelectionne(produit);
+    setQuantite(1);
+    setReference("");
+    setCommandeErreur("");
+  }
+
+  async function confirmerCommande(e: React.FormEvent) {
+    e.preventDefault();
+    if (!produitSelectionne) return;
+
+    setCommandeEnCours(true);
+    setCommandeErreur("");
+
     try {
-      const res = await fetch('/api/commandes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/commandes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          clientNom: "Client Boutique",
-          produitNom: produit.nom,
-          quantite: 1,
-          montant: produit.prix,
+          clientNom: clientNom.trim() || "Client Boutique",
+          telephone: telephone.trim() || null,
+          produitId: produitSelectionne.id,
+          produitNom: produitSelectionne.nom,
+          quantite,
+          montant: produitSelectionne.prix * quantite,
+          reference: reference.trim() || null,
         }),
       });
 
-      if (res.ok) {
-        setPanier(panier + 1);
-        alert(`✅ Commande réussie pour : ${produit.nom} !\nMontant : ${produit.prix} FCFA`);
-      } else {
-        alert("❌ Erreur lors de la commande.");
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Erreur lors de la commande.");
       }
-    } catch (error) {
-      alert("❌ Erreur réseau.");
+
+      setPanier((p) => p + quantite);
+      setCommandeSucces(
+        `Commande #${data.commande.id} confirmée : ${quantite} × ${produitSelectionne.nom} (${formatFCFA(data.commande.montant)}).`
+      );
+      setProduitSelectionne(null);
+      await chargerProduits();
+    } catch (err) {
+      setCommandeErreur(
+        err instanceof Error ? err.message : "Erreur réseau."
+      );
+    } finally {
+      setCommandeEnCours(false);
     }
-  };
+  }
 
-  // Liste des catégories pour les filtres
-  const categories = ['Tous', 'Chair', 'Poussin', 'Reproducteur', 'Œuf', 'Mil', 'Service'];
-
-  // Filtrage des produits
-  const produitsAffiches = filtreActif === 'Tous' 
-    ? produits 
-    : produits.filter(p => p.categorie === filtreActif);
+  const produitsAffiches =
+    filtreActif === "Tous"
+      ? produits
+      : produits.filter((p) => p.categorie === filtreActif);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white p-4 md:p-8 font-sans">
-      
+    <div className="min-h-screen bg-[#0a0a0a] p-4 font-sans text-white md:p-8">
       {/* Barre de navigation */}
-      <nav className="flex justify-between items-center mb-12 border-b border-[#D4AF37]/30 pb-4 max-w-6xl mx-auto">
-        <Link href="/" className="text-2xl font-serif text-[#D4AF37] hover:text-[#E63946] transition">
-          FE-DIA Corp.
-        </Link>
-        <div className="flex gap-6 items-center">
-          <span className="cursor-pointer hover:text-[#D4AF37] transition font-medium">
-            Panier ({panier})
+      <nav className="mx-auto mb-10 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-b border-[#D4AF37]/30 pb-4">
+        <BrandLogo size="sm" href="/" />
+        <div className="flex items-center gap-4 text-sm">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 font-medium text-[#f6e29c]">
+            <ShoppingCart className="h-4 w-4 text-[#D4AF37]" />
+            Commandes ({panier})
           </span>
-          <Link href="/" className="cursor-pointer text-gray-400 hover:text-[#E63946] transition">
-            Déconnexion
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 py-1.5 font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20"
+          >
+            <LogIn className="h-4 w-4" />
+            Connexion
+          </Link>
+          <Link
+            href="/admin"
+            className="hidden sm:inline-flex items-center gap-1.5 text-neutral-400 transition hover:text-white"
+          >
+            <ShieldCheck className="h-4 w-4 text-[#D4AF37]" />
+            Admin
           </Link>
         </div>
       </nav>
 
       {/* En-tête de la boutique */}
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-4xl md:text-5xl font-serif mb-2 text-transparent bg-clip-text bg-gradient-to-r from-[#D4AF37] to-white">
+      <div className="mx-auto max-w-6xl">
+        <h1 className="mb-2 bg-gradient-to-r from-[#D4AF37] to-white bg-clip-text font-display text-4xl text-transparent md:text-5xl">
           Notre Catalogue
         </h1>
-        <p className="text-gray-400 mb-8 text-lg">
-          Découvrez nos races premium, poussins et services, livrés à Bamako.
+        <p className="mb-8 text-lg text-gray-400">
+          Découvrez nos volailles de chair, poussins, reproducteurs, œufs, mil
+          et services, livrés à Bamako.
         </p>
 
-        {/* Filtres interactifs */}
-        <div className="flex flex-wrap gap-3 mb-10">
-          {categories.map((cat) => (
+        {commandeSucces && (
+          <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-sm text-emerald-300">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+              <span>{commandeSucces}</span>
+            </div>
             <button
-              key={cat}
-              onClick={() => setFiltreActif(cat)}
-              className={`px-5 py-2 rounded-full font-medium transition-all duration-300 ${
-                filtreActif === cat
-                  ? 'bg-[#D4AF37] text-black shadow-[0_0_15px_rgba(212,175,55,0.4)]'
-                  : 'border border-[#D4AF37]/50 text-[#D4AF37] hover:bg-[#D4AF37]/10'
-              }`}
+              type="button"
+              onClick={() => setCommandeSucces("")}
+              className="text-emerald-200 hover:text-white"
             >
-              {cat === 'Œuf' ? 'Œufs' : cat === 'Poussin' ? 'Poussins' : cat === 'Reproducteur' ? 'Reproducteurs' : cat === 'Service' ? 'Services' : cat}
+              <X className="h-4 w-4" />
             </button>
-          ))}
+          </div>
+        )}
+
+        {/* Filtres interactifs */}
+        <div className="mb-10 flex flex-wrap gap-3">
+          {CATEGORIES.map((cat) => {
+            const count =
+              cat.key === "Tous"
+                ? produits.length
+                : produits.filter((p) => p.categorie === cat.key).length;
+            return (
+              <button
+                key={cat.key}
+                type="button"
+                onClick={() => setFiltreActif(cat.key)}
+                className={`rounded-full px-5 py-2 text-sm font-medium transition-all duration-300 ${
+                  filtreActif === cat.key
+                    ? "bg-[#D4AF37] text-black shadow-[0_0_15px_rgba(212,175,55,0.4)]"
+                    : "border border-[#D4AF37]/50 text-[#D4AF37] hover:bg-[#D4AF37]/10"
+                }`}
+              >
+                {cat.label} ({count})
+              </button>
+            );
+          })}
         </div>
 
         {/* Grille de produits */}
         {chargement ? (
-          <div className="flex justify-center items-center h-64">
-            <p className="text-[#D4AF37] animate-pulse text-xl">Chargement du catalogue...</p>
+          <div className="flex h-64 items-center justify-center">
+            <p className="animate-pulse text-xl text-[#D4AF37]">
+              Chargement du catalogue...
+            </p>
+          </div>
+        ) : erreurChargement ? (
+          <div className="rounded-2xl border border-[#E63946]/40 bg-[#E63946]/10 p-8 text-center text-[#ffb3b8]">
+            {erreurChargement}
           </div>
         ) : produitsAffiches.length === 0 ? (
-          <div className="text-center text-gray-500 py-20 bg-white/5 rounded-2xl border border-white/10">
-            <p className="text-xl">Aucun produit disponible dans cette catégorie pour le moment.</p>
+          <div className="rounded-2xl border border-white/10 bg-white/5 py-20 text-center text-gray-500">
+            <p className="text-xl">
+              Aucun produit disponible dans cette catégorie pour le moment.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {produitsAffiches.map((produit) => (
-              <div 
-                key={produit.id} 
-                className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-6 hover:border-[#D4AF37]/60 transition-all duration-300 group hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(212,175,55,0.1)]"
+              <div
+                key={produit.id}
+                className="group rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:border-[#D4AF37]/60 hover:shadow-[0_10px_30px_rgba(212,175,55,0.1)]"
               >
-                {/* Image placeholder */}
-                <div className="h-40 bg-[#151515] rounded-xl mb-4 flex items-center justify-center text-gray-600 border border-white/5 group-hover:border-[#D4AF37]/30 transition-colors">
-                  <span className="text-sm">[Image {produit.categorie}]</span>
-                </div>
-                
-                <div className="flex justify-between items-start mb-2">
-                  <h2 className="text-xl font-bold text-white leading-tight">{produit.nom}</h2>
-                  <span className="text-xs bg-white/10 px-2 py-1 rounded text-gray-300">{produit.stock} en stock</span>
-                </div>
-                
-                <p className="text-sm text-gray-400 mb-6">{produit.unite}</p>
-                
-                <div className="flex justify-between items-center border-t border-white/10 pt-4">
-                  <span className="text-[#D4AF37] font-bold text-2xl">
-                    {produit.prix.toLocaleString('fr-FR')} FCFA
+                <div className="mb-4 flex h-36 items-center justify-center rounded-xl border border-white/5 bg-[#151515] text-gray-400 transition-colors group-hover:border-[#D4AF37]/30">
+                  <span className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[#f6e29c]">
+                    {produit.categorie}
                   </span>
-                  <button 
-                    onClick={() => handleCommander(produit)}
+                </div>
+
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <h2 className="text-xl font-bold leading-tight text-white">
+                    {produit.nom}
+                  </h2>
+                  <span className="shrink-0 rounded bg-white/10 px-2 py-1 text-xs text-gray-300">
+                    {produit.stock} en stock
+                  </span>
+                </div>
+
+                <p className="mb-6 text-sm text-gray-400">
+                  Unité : {produit.unite}
+                </p>
+
+                <div className="flex items-center justify-between border-t border-white/10 pt-4">
+                  <span className="text-2xl font-bold text-[#D4AF37]">
+                    {formatFCFA(produit.prix)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => ouvrirModalCommande(produit)}
                     disabled={produit.stock === 0}
-                    className={`px-5 py-2.5 rounded-lg font-semibold transition-all ${
-                      produit.stock === 0 
-                        ? 'bg-gray-600 cursor-not-allowed text-gray-400'
-                        : 'bg-[#E63946] hover:bg-red-700 text-white shadow-lg shadow-red-900/20'
+                    className={`rounded-lg px-5 py-2.5 font-semibold transition-all ${
+                      produit.stock === 0
+                        ? "cursor-not-allowed bg-gray-700 text-gray-400"
+                        : "bg-[#E63946] text-white shadow-lg shadow-red-900/20 hover:bg-red-700"
                     }`}
                   >
-                    {produit.stock === 0 ? 'Épuisé' : 'Commander'}
+                    {produit.stock === 0 ? "Épuisé" : "Commander"}
                   </button>
                 </div>
               </div>
@@ -158,6 +284,121 @@ export default function ClientPage() {
           </div>
         )}
       </div>
+
+      {/* Modal de commande */}
+      {produitSelectionne && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setProduitSelectionne(null)}
+        >
+          <div
+            className="glass-card-gold w-full max-w-md rounded-3xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="font-display text-xl font-bold text-[#f6e29c]">
+                  Passer commande
+                </h3>
+                <p className="text-sm text-neutral-300">
+                  {produitSelectionne.nom} — {formatFCFA(produitSelectionne.prix)} /{" "}
+                  {produitSelectionne.unite}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProduitSelectionne(null)}
+                className="rounded-lg p-1 text-neutral-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {commandeErreur && (
+              <div className="mb-4 rounded-xl border border-[#E63946]/50 bg-[#E63946]/15 p-3 text-xs text-[#ffb3b8]">
+                {commandeErreur}
+              </div>
+            )}
+
+            <form onSubmit={confirmerCommande} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs uppercase tracking-wider text-neutral-300">
+                  Votre nom
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={clientNom}
+                  onChange={(e) => setClientNom(e.target.value)}
+                  placeholder="Ex: Aminata Traoré"
+                  className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs uppercase tracking-wider text-neutral-300">
+                    Téléphone
+                  </label>
+                  <input
+                    type="tel"
+                    value={telephone}
+                    onChange={(e) => setTelephone(e.target.value)}
+                    placeholder="+223 70 00 00 00"
+                    className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs uppercase tracking-wider text-neutral-300">
+                    Quantité (max {produitSelectionne.stock})
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={produitSelectionne.stock}
+                    required
+                    value={quantite}
+                    onChange={(e) =>
+                      setQuantite(Math.max(1, Number(e.target.value) || 1))
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs uppercase tracking-wider text-neutral-300">
+                  Référence Mobile Money (optionnel)
+                </label>
+                <input
+                  type="text"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="Ex: OM-2026-88412"
+                  className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-4 py-3">
+                <span className="text-sm text-neutral-300">Total à payer</span>
+                <span className="text-lg font-bold text-[#f6e29c]">
+                  {formatFCFA(produitSelectionne.prix * quantite)}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={commandeEnCours}
+                className="btn-gold-solid w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-60"
+              >
+                {commandeEnCours
+                  ? "Validation en cours..."
+                  : "Confirmer la commande"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
