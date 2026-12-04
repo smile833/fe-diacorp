@@ -4,16 +4,23 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Camera,
+  Check,
   CircleDollarSign,
+  ImagePlus,
+  Loader2,
+  Package,
   PlusCircle,
   Receipt,
   ShoppingBag,
   TrendingDown,
   TrendingUp,
+  Upload,
   Users,
+  X,
 } from "lucide-react";
 import { ReceiptModal } from "@/components/ReceiptModal";
 import { formatDateFR, formatFCFA } from "@/lib/format";
+import { Produit, uploadProduitImage } from "@/lib/product-image";
 
 interface Commande {
   id: number;
@@ -57,6 +64,16 @@ export default function AdminPage() {
   const [depenses, setDepenses] = useState<Depense[]>([]);
   const [totalDepenses, setTotalDepenses] = useState(0);
   const [utilisateurs, setUtilisateurs] = useState<UtilisateurRow[]>([]);
+  const [produits, setProduits] = useState<Produit[]>([]);
+  const [pendingImages, setPendingImages] = useState<
+    Record<number, { file: File; previewUrl: string }>
+  >({});
+  const [uploadingProduitId, setUploadingProduitId] = useState<number | null>(
+    null
+  );
+  const [produitFeedback, setProduitFeedback] = useState<
+    Record<number, { type: "success" | "error"; text: string }>
+  >({});
   const [currentUserRole, setCurrentUserRole] = useState<string>("");
   const [chargement, setChargement] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | string | null>(null);
@@ -71,18 +88,23 @@ export default function AdminPage() {
       fetch("/api/commandes"),
       fetch("/api/depenses"),
       fetch("/api/auth/sync"),
+      fetch("/api/produits"),
     ])
-      .then(async ([cmdRes, depRes, meRes]) => {
-        const [cmdData, depData, meData] = await Promise.all([
+      .then(async ([cmdRes, depRes, meRes, prodRes]) => {
+        const [cmdData, depData, meData, prodData] = await Promise.all([
           cmdRes.json(),
           depRes.json(),
           meRes.json(),
+          prodRes.json(),
         ]);
 
         if (!active) return;
 
         if (Array.isArray(cmdData)) {
           setCommandes(cmdData);
+        }
+        if (Array.isArray(prodData)) {
+          setProduits(prodData);
         }
         if (depData && Array.isArray(depData.depenses)) {
           setDepenses(depData.depenses);
@@ -157,6 +179,72 @@ export default function AdminPage() {
     }
   }
 
+  function handleSelectProductImage(
+    produitId: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setPendingImages((prev) => {
+      if (prev[produitId]?.previewUrl) {
+        URL.revokeObjectURL(prev[produitId].previewUrl);
+      }
+      return {
+        ...prev,
+        [produitId]: { file, previewUrl: URL.createObjectURL(file) },
+      };
+    });
+    setProduitFeedback((prev) => {
+      const next = { ...prev };
+      delete next[produitId];
+      return next;
+    });
+    e.target.value = "";
+  }
+
+  function handleCancelPendingImage(produitId: number) {
+    setPendingImages((prev) => {
+      if (prev[produitId]?.previewUrl) {
+        URL.revokeObjectURL(prev[produitId].previewUrl);
+      }
+      const next = { ...prev };
+      delete next[produitId];
+      return next;
+    });
+  }
+
+  async function handleSaveProductImage(produitId: number) {
+    const pending = pendingImages[produitId];
+    if (!pending) return;
+
+    setUploadingProduitId(produitId);
+    try {
+      const updated = await uploadProduitImage(produitId, pending.file);
+      setProduits((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+      handleCancelPendingImage(produitId);
+      setProduitFeedback((prev) => ({
+        ...prev,
+        [produitId]: { type: "success", text: "Image enregistrée." },
+      }));
+    } catch (err) {
+      setProduitFeedback((prev) => ({
+        ...prev,
+        [produitId]: {
+          type: "error",
+          text:
+            err instanceof Error
+              ? err.message
+              : "Erreur lors du téléversement.",
+        },
+      }));
+    } finally {
+      setUploadingProduitId(null);
+    }
+  }
+
   const chiffreAffaires = commandes
     .filter((cmd) => cmd.statut !== "Annulée")
     .reduce((total, cmd) => total + cmd.montant, 0);
@@ -179,13 +267,22 @@ export default function AdminPage() {
           </h1>
         </div>
 
-        <Link
-          href="/admin/depenses"
-          className="btn-gold-solid inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm"
-        >
-          <PlusCircle className="h-4 w-4" />
-          Espace Éleveur · Ajouter une dépense
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href="#produits"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 py-3 text-sm font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20"
+          >
+            <Package className="h-4 w-4" />
+            Images Produits
+          </a>
+          <Link
+            href="/admin/depenses"
+            className="btn-gold-solid inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm"
+          >
+            <PlusCircle className="h-4 w-4" />
+            Espace Éleveur · Ajouter une dépense
+          </Link>
+        </div>
       </div>
 
       {/* Indicateurs KPI */}
@@ -331,6 +428,160 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Gestion des Produits */}
+      <section
+        id="produits"
+        className="glass-card mb-10 overflow-hidden rounded-2xl"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+          <div className="flex items-center gap-2.5">
+            <Package className="h-5 w-5 text-[#D4AF37]" />
+            <div>
+              <h2 className="font-display text-xl font-bold text-white">
+                Gestion des Produits
+              </h2>
+              <p className="text-xs text-neutral-400">
+                Téléversez une photo produit vers Supabase Storage avec aperçu
+                instantané avant sauvegarde.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs text-neutral-400">
+            {produits.length} produit(s)
+          </span>
+        </div>
+
+        {chargement ? (
+          <div className="p-8 text-center text-sm text-neutral-500">
+            Chargement des produits...
+          </div>
+        ) : produits.length === 0 ? (
+          <div className="p-8 text-center text-sm text-neutral-500">
+            Aucun produit enregistré dans le catalogue.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2 lg:grid-cols-3">
+            {produits.map((produit) => {
+              const pending = pendingImages[produit.id];
+              const displayedUrl = pending?.previewUrl || produit.imageUrl;
+              const isUploading = uploadingProduitId === produit.id;
+              const feedback = produitFeedback[produit.id];
+
+              return (
+                <div
+                  key={produit.id}
+                  className="flex flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition hover:border-[#D4AF37]/40"
+                >
+                  <div>
+                    <div className="relative mb-3 flex h-40 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#151515]">
+                      {displayedUrl ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={displayedUrl}
+                            alt={produit.nom}
+                            className="h-full w-full object-cover"
+                          />
+                          {pending ? (
+                            <span className="absolute right-2 top-2 rounded-full border border-[#D4AF37]/60 bg-black/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#f6e29c]">
+                              Aperçu (non sauvegardé)
+                            </span>
+                          ) : (
+                            <span className="absolute right-2 top-2 rounded-full border border-emerald-400/40 bg-black/75 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                              En ligne
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <div className="flex flex-col items-center gap-1.5 text-neutral-500">
+                          <ImagePlus className="h-7 w-7 text-[#D4AF37]/50" />
+                          <span className="text-xs">Aucune image</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mb-1 flex items-start justify-between gap-2">
+                      <h3 className="font-semibold text-white">{produit.nom}</h3>
+                      <span className="shrink-0 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#f6e29c]">
+                        {produit.categorie}
+                      </span>
+                    </div>
+                    <p className="mb-3 text-xs text-neutral-400">
+                      {formatFCFA(produit.prix)} / {produit.unite} · Stock :{" "}
+                      {produit.stock}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2 border-t border-white/10 pt-3">
+                    {feedback && (
+                      <p
+                        className={`text-xs ${
+                          feedback.type === "success"
+                            ? "text-emerald-400"
+                            : "text-[#ff8a93]"
+                        }`}
+                      >
+                        {feedback.text}
+                      </p>
+                    )}
+
+                    <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20">
+                      <Upload className="h-3.5 w-3.5" />
+                      {pending
+                        ? "Changer l'aperçu"
+                        : produit.imageUrl
+                          ? "Remplacer l'image"
+                          : "Choisir une image"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isUploading}
+                        onChange={(e) =>
+                          handleSelectProductImage(produit.id, e)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+
+                    {pending && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isUploading}
+                          onClick={() => handleSaveProductImage(produit.id)}
+                          className="btn-gold-solid inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                        >
+                          {isUploading ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Envoi...
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              Sauvegarder
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUploading}
+                          onClick={() => handleCancelPendingImage(produit.id)}
+                          aria-label="Annuler l'aperçu"
+                          className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 p-2 text-neutral-300 hover:text-white disabled:opacity-60"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Historique des Dépenses */}

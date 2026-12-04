@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUserWithRole } from "@/lib/auth";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { uploadImageToBucket } from "@/lib/supabase/storage";
 
 const BUCKET_NAME = "recus";
-const MAX_SIZE_BYTES = 6 * 1024 * 1024; // 6 Mo
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,70 +24,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!file.type.startsWith("image/")) {
+    const result = await uploadImageToBucket({
+      file,
+      bucketName: BUCKET_NAME,
+      folder: "depenses",
+    });
+
+    if (!result.ok) {
       return NextResponse.json(
-        { error: "Le fichier doit être une image (JPG, PNG, WEBP...)." },
-        { status: 400 }
+        { error: result.error },
+        { status: result.status }
       );
     }
 
-    if (file.size > MAX_SIZE_BYTES) {
-      return NextResponse.json(
-        { error: "L'image dépasse la limite autorisée de 6 Mo." },
-        { status: 400 }
-      );
-    }
-
-    const adminClient = createAdminClient();
-    const serverClient = await createClient();
-    const storageClient = adminClient || serverClient;
-
-    if (!storageClient) {
-      return NextResponse.json(
-        { error: "Client Supabase Storage non configuré." },
-        { status: 503 }
-      );
-    }
-
-    // Créer automatiquement le bucket public "recus" si la clé service_role est disponible
-    if (adminClient) {
-      const { data: buckets } = await adminClient.storage.listBuckets();
-      const exists = buckets?.some((b) => b.name === BUCKET_NAME);
-      if (!exists) {
-        await adminClient.storage.createBucket(BUCKET_NAME, {
-          public: true,
-          allowedMimeTypes: ["image/*"],
-          fileSizeLimit: MAX_SIZE_BYTES,
-        });
-      }
-    }
-
-    const ext = file.name.split(".").pop()?.replace(/[^a-zA-Z0-9]/g, "") || "jpg";
-    const filePath = `depenses/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
-
-    const { error: uploadError } = await storageClient.storage
-      .from(BUCKET_NAME)
-      .upload(filePath, buffer, {
-        contentType: file.type,
-        upsert: false,
-      });
-
-    if (uploadError) {
-      console.error("Supabase Storage upload error:", uploadError);
-      return NextResponse.json(
-        {
-          error: `Échec de l'envoi vers Supabase Storage (${uploadError.message}). Vérifiez que le bucket public "${BUCKET_NAME}" existe.`,
-        },
-        { status: 500 }
-      );
-    }
-
-    const {
-      data: { publicUrl },
-    } = storageClient.storage.from(BUCKET_NAME).getPublicUrl(filePath);
-
-    return NextResponse.json({ url: publicUrl, path: filePath }, { status: 201 });
+    return NextResponse.json(
+      { url: result.url, path: result.path },
+      { status: 201 }
+    );
   } catch (error) {
     console.error("POST /api/upload-recu error:", error);
     return NextResponse.json(

@@ -19,12 +19,13 @@ model Utilisateur {
 }
 
 model Produit {
-  id        Int    @id @default(autoincrement())
+  id        Int     @id @default(autoincrement())
   nom       String
   categorie String
   prix      Int
   unite     String
-  stock     Int    @default(0)
+  stock     Int     @default(0)
+  imageUrl  String?
 }
 
 model Client {

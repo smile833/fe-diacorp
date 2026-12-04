@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  Camera,
   CheckCircle2,
   LogIn,
   ShieldCheck,
@@ -10,16 +11,9 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ProductImageModal } from "@/components/ProductImageModal";
 import { formatFCFA } from "@/lib/format";
-
-interface Produit {
-  id: number;
-  nom: string;
-  categorie: string;
-  prix: number;
-  unite: string;
-  stock: number;
-}
+import { Produit } from "@/lib/product-image";
 
 const CATEGORIES = [
   { key: "Tous", label: "Tous" },
@@ -48,6 +42,10 @@ export default function ClientPage() {
   const [commandeEnCours, setCommandeEnCours] = useState(false);
   const [commandeErreur, setCommandeErreur] = useState("");
   const [commandeSucces, setCommandeSucces] = useState("");
+  const [canManageImages, setCanManageImages] = useState(false);
+  const [produitImageModal, setProduitImageModal] = useState<Produit | null>(
+    null
+  );
 
   async function chargerProduits() {
     const res = await fetch("/api/produits");
@@ -82,6 +80,16 @@ export default function ClientPage() {
       .finally(() => {
         if (active) setChargement(false);
       });
+
+    fetch("/api/auth/sync")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const role = data?.user?.role?.toUpperCase();
+        if (active && (role === "ADMIN" || role === "ELEVEUR")) {
+          setCanManageImages(true);
+        }
+      })
+      .catch(() => null);
 
     return () => {
       active = false;
@@ -166,6 +174,15 @@ export default function ClientPage() {
             <ShieldCheck className="h-4 w-4 text-[#D4AF37]" />
             Admin
           </Link>
+          {canManageImages && (
+            <Link
+              href="/admin#produits"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-1.5 text-xs font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              Gérer les images
+            </Link>
+          )}
         </div>
       </nav>
 
@@ -243,10 +260,35 @@ export default function ClientPage() {
                 key={produit.id}
                 className="group rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:border-[#D4AF37]/60 hover:shadow-[0_10px_30px_rgba(212,175,55,0.1)]"
               >
-                <div className="mb-4 flex h-36 items-center justify-center rounded-xl border border-white/5 bg-[#151515] text-gray-400 transition-colors group-hover:border-[#D4AF37]/30">
-                  <span className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[#f6e29c]">
-                    {produit.categorie}
-                  </span>
+                <div className="relative mb-4 flex h-44 items-center justify-center overflow-hidden rounded-xl border border-white/5 bg-[#151515] text-gray-400 transition-colors group-hover:border-[#D4AF37]/30">
+                  {produit.imageUrl ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={produit.imageUrl}
+                        alt={produit.nom}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                      <span className="absolute left-2.5 top-2.5 rounded-full border border-[#D4AF37]/40 bg-black/75 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#f6e29c] backdrop-blur-sm">
+                        {produit.categorie}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[#f6e29c]">
+                      {produit.categorie}
+                    </span>
+                  )}
+
+                  {canManageImages && (
+                    <button
+                      type="button"
+                      onClick={() => setProduitImageModal(produit)}
+                      className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/60 bg-black/80 px-3 py-1 text-xs font-medium text-[#f6e29c] backdrop-blur-sm transition hover:bg-[#D4AF37] hover:text-black"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      {produit.imageUrl ? "Modifier" : "Ajouter image"}
+                    </button>
+                  )}
                 </div>
 
                 <div className="mb-2 flex items-start justify-between gap-2">
@@ -399,6 +441,17 @@ export default function ClientPage() {
           </div>
         </div>
       )}
+
+      <ProductImageModal
+        produit={produitImageModal}
+        onClose={() => setProduitImageModal(null)}
+        onUploaded={(updated) => {
+          setProduits((prev) =>
+            prev.map((p) => (p.id === updated.id ? updated : p))
+          );
+          setCommandeSucces(`Image mise à jour pour ${updated.nom}.`);
+        }}
+      />
     </div>
   );
 }
