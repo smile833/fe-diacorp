@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Loader2,
   Package,
+  Pencil,
   PlusCircle,
   Receipt,
   ShoppingBag,
@@ -18,6 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { ProductEditModal } from "@/components/ProductEditModal";
 import { ReceiptModal } from "@/components/ReceiptModal";
 import { formatDateFR, formatFCFA } from "@/lib/format";
 import { Produit, uploadProduitImage } from "@/lib/product-image";
@@ -74,6 +76,7 @@ export default function AdminPage() {
   const [produitFeedback, setProduitFeedback] = useState<
     Record<number, { type: "success" | "error"; text: string }>
   >({});
+  const [editingProduit, setEditingProduit] = useState<Produit | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<string>("");
   const [chargement, setChargement] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | string | null>(null);
@@ -527,23 +530,34 @@ export default function AdminPage() {
                       </p>
                     )}
 
-                    <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20">
-                      <Upload className="h-3.5 w-3.5" />
-                      {pending
-                        ? "Changer l'aperçu"
-                        : produit.imageUrl
-                          ? "Remplacer l'image"
-                          : "Choisir une image"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={isUploading}
-                        onChange={(e) =>
-                          handleSelectProductImage(produit.id, e)
-                        }
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20">
+                        <Upload className="h-3.5 w-3.5" />
+                        {pending
+                          ? "Changer l'aperçu"
+                          : produit.imageUrl
+                            ? "Remplacer l'image"
+                            : "Choisir une image"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isUploading}
+                          onChange={(e) =>
+                            handleSelectProductImage(produit.id, e)
+                          }
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => setEditingProduit(produit)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-neutral-200 transition hover:border-[#D4AF37]/60 hover:text-white"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-[#D4AF37]" />
+                        Modifier
+                      </button>
+                    </div>
 
                     {pending && (
                       <div className="flex items-center gap-2">
@@ -731,6 +745,35 @@ export default function AdminPage() {
         title={recuModal?.title}
         onClose={() => setRecuModal(null)}
       />
+
+      {editingProduit && (
+        <ProductEditModal
+          key={editingProduit.id}
+          produit={editingProduit}
+          onClose={() => setEditingProduit(null)}
+          onSaved={async (updated) => {
+            setProduits((prev) =>
+              prev.map((p) => (p.id === updated.id ? updated : p))
+            );
+            setProduitFeedback((prev) => ({
+              ...prev,
+              [updated.id]: {
+                type: "success",
+                text: "Produit mis à jour.",
+              },
+            }));
+            try {
+              const res = await fetch("/api/produits");
+              if (res.ok) {
+                const fresh = await res.json();
+                if (Array.isArray(fresh)) setProduits(fresh);
+              }
+            } catch {
+              // Déjà mis à jour localement
+            }
+          }}
+        />
+      )}
     </main>
   );
 }
