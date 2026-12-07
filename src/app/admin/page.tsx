@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
+  BarChart3,
   Camera,
   Check,
   CircleDollarSign,
@@ -13,16 +15,27 @@ import {
   PlusCircle,
   Receipt,
   ShoppingBag,
+  Tag,
+  Trash2,
   TrendingDown,
   TrendingUp,
   Upload,
   Users,
   X,
 } from "lucide-react";
+import { Pagination } from "@/components/Pagination";
 import { ProductEditModal } from "@/components/ProductEditModal";
 import { ReceiptModal } from "@/components/ReceiptModal";
+import {
+  CategorieRow,
+  createCategory,
+  deleteCategory,
+  updateCategory,
+} from "@/lib/categories";
 import { formatDateFR, formatFCFA } from "@/lib/format";
 import { Produit, uploadProduitImage } from "@/lib/product-image";
+
+const ADMIN_TABLE_PAGE_SIZE = 10;
 
 interface Commande {
   id: number;
@@ -77,6 +90,25 @@ export default function AdminPage() {
     Record<number, { type: "success" | "error"; text: string }>
   >({});
   const [editingProduit, setEditingProduit] = useState<Produit | null>(null);
+  const [categories, setCategories] = useState<CategorieRow[]>([]);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [categorySaving, setCategorySaving] = useState(false);
+  const [categoryFeedback, setCategoryFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [editingCategory, setEditingCategory] = useState<{
+    id: number;
+    nom: string;
+  } | null>(null);
+  const [deletingCategory, setDeletingCategory] = useState<CategorieRow | null>(
+    null
+  );
+  const [commandeStatutFiltre, setCommandeStatutFiltre] = useState("Tous");
+  const [commandePage, setCommandePage] = useState(1);
+  const [depenseCategorieFiltre, setDepenseCategorieFiltre] =
+    useState("Toutes");
+  const [depensePage, setDepensePage] = useState(1);
   const [currentUserRole, setCurrentUserRole] = useState<string>("");
   const [chargement, setChargement] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | string | null>(null);
@@ -92,13 +124,15 @@ export default function AdminPage() {
       fetch("/api/depenses"),
       fetch("/api/auth/sync"),
       fetch("/api/produits"),
+      fetch("/api/categories"),
     ])
-      .then(async ([cmdRes, depRes, meRes, prodRes]) => {
-        const [cmdData, depData, meData, prodData] = await Promise.all([
+      .then(async ([cmdRes, depRes, meRes, prodRes, catRes]) => {
+        const [cmdData, depData, meData, prodData, catData] = await Promise.all([
           cmdRes.json(),
           depRes.json(),
           meRes.json(),
           prodRes.json(),
+          catRes.json(),
         ]);
 
         if (!active) return;
@@ -108,6 +142,9 @@ export default function AdminPage() {
         }
         if (Array.isArray(prodData)) {
           setProduits(prodData);
+        }
+        if (Array.isArray(catData?.categories)) {
+          setCategories(catData.categories);
         }
         if (depData && Array.isArray(depData.depenses)) {
           setDepenses(depData.depenses);
@@ -248,11 +285,148 @@ export default function AdminPage() {
     }
   }
 
+  async function refreshProduitsAndCategories() {
+    try {
+      const [prodRes, catRes] = await Promise.all([
+        fetch("/api/produits"),
+        fetch("/api/categories"),
+      ]);
+      if (prodRes.ok) {
+        const freshProd = await prodRes.json();
+        if (Array.isArray(freshProd)) setProduits(freshProd);
+      }
+      if (catRes.ok) {
+        const freshCat = await catRes.json();
+        if (Array.isArray(freshCat?.categories)) {
+          setCategories(freshCat.categories);
+        }
+      }
+    } catch {
+      // Conserve l'état local en cas d'erreur réseau transitoire
+    }
+  }
+
+  async function handleAddCategory(e: React.FormEvent) {
+    e.preventDefault();
+    const nom = newCategoryName.trim();
+    if (!nom) return;
+
+    setCategorySaving(true);
+    setCategoryFeedback(null);
+    try {
+      const created = await createCategory(nom);
+      setCategories((prev) =>
+        [...prev, created].sort((a, b) => a.nom.localeCompare(b.nom))
+      );
+      setNewCategoryName("");
+      setCategoryFeedback({
+        type: "success",
+        text: `Catégorie « ${created.nom} » ajoutée.`,
+      });
+    } catch (err) {
+      setCategoryFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Impossible d'ajouter la catégorie.",
+      });
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
+  async function handleSaveCategoryEdit() {
+    if (!editingCategory) return;
+    const nom = editingCategory.nom.trim();
+    if (!nom) return;
+
+    setCategorySaving(true);
+    setCategoryFeedback(null);
+    try {
+      const updated = await updateCategory(editingCategory.id, nom);
+      setEditingCategory(null);
+      await refreshProduitsAndCategories();
+      setCategoryFeedback({
+        type: "success",
+        text: `Catégorie renommée en « ${updated.nom} ».`,
+      });
+    } catch (err) {
+      setCategoryFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Impossible de modifier la catégorie.",
+      });
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
+  async function handleConfirmDeleteCategory() {
+    if (!deletingCategory) return;
+    const target = deletingCategory;
+
+    setCategorySaving(true);
+    setCategoryFeedback(null);
+    try {
+      await deleteCategory(target.id);
+      setCategories((prev) => prev.filter((c) => c.id !== target.id));
+      setDeletingCategory(null);
+      setCategoryFeedback({
+        type: "success",
+        text: `Catégorie « ${target.nom} » supprimée. Les produits associés ne sont plus filtrés par cette catégorie.`,
+      });
+    } catch (err) {
+      setCategoryFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Impossible de supprimer la catégorie.",
+      });
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
   const chiffreAffaires = commandes
     .filter((cmd) => cmd.statut !== "Annulée")
     .reduce((total, cmd) => total + cmd.montant, 0);
 
   const beneficeNet = chiffreAffaires - totalDepenses;
+
+  const commandesFiltrees =
+    commandeStatutFiltre === "Tous"
+      ? commandes
+      : commandes.filter((c) => c.statut === commandeStatutFiltre);
+  const commandeTotalPages = Math.max(
+    1,
+    Math.ceil(commandesFiltrees.length / ADMIN_TABLE_PAGE_SIZE)
+  );
+  const safeCommandePage = Math.min(commandePage, commandeTotalPages);
+  const commandesPaginees = commandesFiltrees.slice(
+    (safeCommandePage - 1) * ADMIN_TABLE_PAGE_SIZE,
+    safeCommandePage * ADMIN_TABLE_PAGE_SIZE
+  );
+
+  const depenseCategories = Array.from(
+    new Set(depenses.map((d) => d.categorie))
+  ).sort((a, b) => a.localeCompare(b));
+  const depensesFiltrees =
+    depenseCategorieFiltre === "Toutes"
+      ? depenses
+      : depenses.filter((d) => d.categorie === depenseCategorieFiltre);
+  const depenseTotalPages = Math.max(
+    1,
+    Math.ceil(depensesFiltrees.length / ADMIN_TABLE_PAGE_SIZE)
+  );
+  const safeDepensePage = Math.min(depensePage, depenseTotalPages);
+  const depensesPaginees = depensesFiltrees.slice(
+    (safeDepensePage - 1) * ADMIN_TABLE_PAGE_SIZE,
+    safeDepensePage * ADMIN_TABLE_PAGE_SIZE
+  );
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -271,12 +445,26 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <a
-            href="#produits"
+          <Link
+            href="/admin/rapports"
             className="inline-flex items-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 py-3 text-sm font-medium text-[#f6e29c] transition hover:bg-[#D4AF37]/20"
           >
-            <Package className="h-4 w-4" />
-            Images Produits
+            <BarChart3 className="h-4 w-4" />
+            Rapports de ventes
+          </Link>
+          <a
+            href="#categories"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-medium text-neutral-200 transition hover:border-[#D4AF37]/50 hover:text-white"
+          >
+            <Tag className="h-4 w-4 text-[#D4AF37]" />
+            Catégories
+          </a>
+          <a
+            href="#produits"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-medium text-neutral-200 transition hover:border-[#D4AF37]/50 hover:text-white"
+          >
+            <Package className="h-4 w-4 text-[#D4AF37]" />
+            Produits
           </a>
           <Link
             href="/admin/depenses"
@@ -353,13 +541,35 @@ export default function AdminPage() {
 
       {/* Tableau des commandes */}
       <section className="glass-card mb-10 overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 p-6">
-          <h2 className="font-display text-xl font-bold text-white">
-            Dernières Commandes
-          </h2>
-          <span className="text-xs text-neutral-400">
-            {commandes.length} commande(s)
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+          <div>
+            <h2 className="font-display text-xl font-bold text-white">
+              Dernières Commandes
+            </h2>
+            <p className="text-xs text-neutral-400">
+              {commandesFiltrees.length} commande(s) affichée(s) sur{" "}
+              {commandes.length}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {["Tous", ...STATUTS_COMMANDE].map((statut) => (
+              <button
+                key={statut}
+                type="button"
+                onClick={() => {
+                  setCommandeStatutFiltre(statut);
+                  setCommandePage(1);
+                }}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                  commandeStatutFiltre === statut
+                    ? "bg-[#D4AF37] text-black"
+                    : "border border-white/15 bg-white/5 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                }`}
+              >
+                {statut}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -381,14 +591,14 @@ export default function AdminPage() {
                     Chargement des commandes...
                   </td>
                 </tr>
-              ) : commandes.length === 0 ? (
+              ) : commandesPaginees.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-neutral-500">
-                    Aucune commande enregistrée pour le moment.
+                    Aucune commande pour ce filtre.
                   </td>
                 </tr>
               ) : (
-                commandes.map((commande) => (
+                commandesPaginees.map((commande) => (
                   <tr
                     key={commande.id}
                     className="transition hover:bg-white/[0.03]"
@@ -430,6 +640,161 @@ export default function AdminPage() {
               )}
             </tbody>
           </table>
+        </div>
+        <Pagination
+          currentPage={safeCommandePage}
+          totalItems={commandesFiltrees.length}
+          pageSize={ADMIN_TABLE_PAGE_SIZE}
+          onPageChange={setCommandePage}
+          itemLabel="commande(s)"
+        />
+      </section>
+
+      {/* Gestion des Catégories */}
+      <section
+        id="categories"
+        className="glass-card mb-10 overflow-hidden rounded-2xl"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
+          <div className="flex items-center gap-2.5">
+            <Tag className="h-5 w-5 text-[#D4AF37]" />
+            <div>
+              <h2 className="font-display text-xl font-bold text-white">
+                Gestion des Catégories
+              </h2>
+              <p className="text-xs text-neutral-400">
+                Ajoutez, renommez ou supprimez les catégories affichées dans la
+                boutique client.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs text-neutral-400">
+            {categories.length} catégorie(s)
+          </span>
+        </div>
+
+        <div className="p-6">
+          <form
+            onSubmit={handleAddCategory}
+            className="mb-5 flex flex-wrap items-center gap-3"
+          >
+            <input
+              type="text"
+              required
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="Nouvelle catégorie (ex: Alimentation)"
+              className="min-w-[240px] flex-1 rounded-xl border border-white/15 bg-black/50 px-4 py-2.5 text-sm text-white outline-none focus:border-[#D4AF37]"
+            />
+            <button
+              type="submit"
+              disabled={categorySaving || !newCategoryName.trim()}
+              className="btn-gold-solid inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
+            >
+              <PlusCircle className="h-4 w-4" />
+              Ajouter
+            </button>
+          </form>
+
+          {categoryFeedback && (
+            <div
+              className={`mb-5 rounded-xl border px-4 py-3 text-xs ${
+                categoryFeedback.type === "success"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  : "border-[#E63946]/50 bg-[#E63946]/15 text-[#ffb3b8]"
+              }`}
+            >
+              {categoryFeedback.text}
+            </div>
+          )}
+
+          {categories.length === 0 ? (
+            <p className="text-sm text-neutral-500">
+              Aucune catégorie enregistrée.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {categories.map((cat) => {
+                const isEditing = editingCategory?.id === cat.id;
+                const count =
+                  cat.productCount ??
+                  produits.filter((p) => p.categorie === cat.nom).length;
+
+                return (
+                  <div
+                    key={cat.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3"
+                  >
+                    {isEditing ? (
+                      <div className="flex flex-1 items-center gap-2">
+                        <input
+                          type="text"
+                          value={editingCategory.nom}
+                          onChange={(e) =>
+                            setEditingCategory({
+                              id: cat.id,
+                              nom: e.target.value,
+                            })
+                          }
+                          className="w-full rounded-lg border border-[#D4AF37]/50 bg-black/60 px-2.5 py-1.5 text-xs text-white outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={categorySaving}
+                          onClick={handleSaveCategoryEdit}
+                          aria-label="Valider"
+                          className="rounded-lg bg-[#D4AF37] p-1.5 text-black hover:bg-[#f6e29c]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCategory(null)}
+                          aria-label="Annuler"
+                          className="rounded-lg border border-white/15 p-1.5 text-neutral-300 hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <p className="text-sm font-semibold text-white">
+                            {cat.nom}
+                          </p>
+                          <p className="text-xs text-neutral-400">
+                            {count} produit(s)
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingCategory({ id: cat.id, nom: cat.nom })
+                            }
+                            aria-label={`Modifier ${cat.nom}`}
+                            className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-neutral-300 transition hover:border-[#D4AF37]/60 hover:text-[#f6e29c]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeletingCategory({ ...cat, productCount: count })
+                            }
+                            aria-label={`Supprimer ${cat.nom}`}
+                            className="rounded-lg border border-[#E63946]/30 bg-[#E63946]/10 p-1.5 text-[#ff8a93] transition hover:bg-[#E63946]/25"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
@@ -601,19 +966,43 @@ export default function AdminPage() {
       {/* Historique des Dépenses */}
       <section className="glass-card mb-10 overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-6">
-          <div className="flex items-center gap-2.5">
-            <Receipt className="h-5 w-5 text-[#D4AF37]" />
-            <h2 className="font-display text-xl font-bold text-white">
-              Historique des Dépenses
-            </h2>
+          <div>
+            <div className="flex items-center gap-2.5">
+              <Receipt className="h-5 w-5 text-[#D4AF37]" />
+              <h2 className="font-display text-xl font-bold text-white">
+                Historique des Dépenses
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-neutral-400">
+              {depensesFiltrees.length} dépense(s) affichée(s) sur{" "}
+              {depenses.length}
+            </p>
           </div>
-          <Link
-            href="/admin/depenses"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-1.5 text-xs font-medium text-[#f6e29c] hover:bg-[#D4AF37]/20"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            Nouvelle dépense avec photo
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={depenseCategorieFiltre}
+              onChange={(e) => {
+                setDepenseCategorieFiltre(e.target.value);
+                setDepensePage(1);
+              }}
+              aria-label="Filtrer les dépenses par catégorie"
+              className="rounded-lg border border-white/15 bg-[#151515] px-3 py-1.5 text-xs text-white outline-none focus:border-[#D4AF37]"
+            >
+              <option value="Toutes">Toutes les catégories</option>
+              {depenseCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <Link
+              href="/admin/depenses"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-1.5 text-xs font-medium text-[#f6e29c] hover:bg-[#D4AF37]/20"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              Nouvelle dépense avec photo
+            </Link>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -635,14 +1024,14 @@ export default function AdminPage() {
                     Chargement des dépenses...
                   </td>
                 </tr>
-              ) : depenses.length === 0 ? (
+              ) : depensesPaginees.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-8 text-center text-neutral-500">
-                    Aucune dépense enregistrée pour le moment.
+                    Aucune dépense enregistrée pour ce filtre.
                   </td>
                 </tr>
               ) : (
-                depenses.map((depense) => (
+                depensesPaginees.map((depense) => (
                   <tr
                     key={depense.id}
                     className="transition hover:bg-white/[0.03]"
@@ -690,6 +1079,13 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={safeDepensePage}
+          totalItems={depensesFiltrees.length}
+          pageSize={ADMIN_TABLE_PAGE_SIZE}
+          onPageChange={setDepensePage}
+          itemLabel="dépense(s)"
+        />
       </section>
 
       {/* Gestion des Rôles (ADMIN uniquement) */}
@@ -750,6 +1146,7 @@ export default function AdminPage() {
         <ProductEditModal
           key={editingProduit.id}
           produit={editingProduit}
+          categories={categories.map((c) => c.nom)}
           onClose={() => setEditingProduit(null)}
           onSaved={async (updated) => {
             setProduits((prev) =>
@@ -762,17 +1159,59 @@ export default function AdminPage() {
                 text: "Produit mis à jour.",
               },
             }));
-            try {
-              const res = await fetch("/api/produits");
-              if (res.ok) {
-                const fresh = await res.json();
-                if (Array.isArray(fresh)) setProduits(fresh);
-              }
-            } catch {
-              // Déjà mis à jour localement
-            }
+            await refreshProduitsAndCategories();
           }}
         />
+      )}
+
+      {deletingCategory && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setDeletingCategory(null)}
+        >
+          <div
+            className="glass-card-gold w-full max-w-md rounded-3xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start gap-3 border-b border-white/10 pb-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E63946]/40 bg-[#E63946]/15 text-[#ff8a93]">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Supprimer la catégorie « {deletingCategory.nom} » ?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-neutral-300">
+                  Attention : si vous supprimez cette catégorie, les produits
+                  associés (
+                  <strong className="text-[#f6e29c]">
+                    {deletingCategory.productCount ?? 0} produit(s)
+                  </strong>
+                  ) ne seront plus filtrés correctement dans la boutique client.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={categorySaving}
+                onClick={() => setDeletingCategory(null)}
+                className="flex-1 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-medium text-neutral-300 hover:text-white"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={categorySaving}
+                onClick={handleConfirmDeleteCategory}
+                className="flex-1 rounded-xl bg-[#E63946] py-2.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
+              >
+                {categorySaving ? "Suppression..." : "Confirmer la suppression"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

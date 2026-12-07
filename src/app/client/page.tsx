@@ -11,25 +11,21 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { Pagination } from "@/components/Pagination";
 import { ProductImageModal } from "@/components/ProductImageModal";
+import { CategorieRow } from "@/lib/categories";
 import { formatFCFA } from "@/lib/format";
 import { Produit } from "@/lib/product-image";
 
-const CATEGORIES = [
-  { key: "Tous", label: "Tous" },
-  { key: "Chair", label: "Chair" },
-  { key: "Poussin", label: "Poussins" },
-  { key: "Reproducteur", label: "Reproducteurs" },
-  { key: "Œuf", label: "Œufs" },
-  { key: "Mil", label: "Mil" },
-  { key: "Service", label: "Services" },
-];
+const PRODUCTS_PER_PAGE = 6;
 
 export default function ClientPage() {
   const [produits, setProduits] = useState<Produit[]>([]);
+  const [categoriesDb, setCategoriesDb] = useState<CategorieRow[]>([]);
   const [chargement, setChargement] = useState(true);
   const [erreurChargement, setErreurChargement] = useState("");
   const [filtreActif, setFiltreActif] = useState("Tous");
+  const [page, setPage] = useState(1);
   const [panier, setPanier] = useState(0);
 
   const [produitSelectionne, setProduitSelectionne] = useState<Produit | null>(
@@ -59,14 +55,20 @@ export default function ClientPage() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/produits")
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok || !Array.isArray(data)) {
-          throw new Error(data?.error || "Impossible de charger le catalogue.");
+    Promise.all([fetch("/api/produits"), fetch("/api/categories")])
+      .then(async ([prodRes, catRes]) => {
+        const prodData = await prodRes.json();
+        if (!prodRes.ok || !Array.isArray(prodData)) {
+          throw new Error(
+            prodData?.error || "Impossible de charger le catalogue."
+          );
         }
+        const catData = catRes.ok ? await catRes.json() : null;
         if (active) {
-          setProduits(data);
+          setProduits(prodData);
+          if (Array.isArray(catData?.categories)) {
+            setCategoriesDb(catData.categories);
+          }
           setErreurChargement("");
         }
       })
@@ -145,10 +147,25 @@ export default function ClientPage() {
     }
   }
 
+  const categoriesFiltre = [
+    { key: "Tous", label: "Tous" },
+    ...categoriesDb.map((c) => ({ key: c.nom, label: c.nom })),
+  ];
+
   const produitsAffiches =
     filtreActif === "Tous"
       ? produits
       : produits.filter((p) => p.categorie === filtreActif);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(produitsAffiches.length / PRODUCTS_PER_PAGE)
+  );
+  const currentPage = Math.min(page, totalPages);
+  const produitsPagines = produitsAffiches.slice(
+    (currentPage - 1) * PRODUCTS_PER_PAGE,
+    currentPage * PRODUCTS_PER_PAGE
+  );
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] p-4 font-sans text-white md:p-8">
@@ -212,9 +229,9 @@ export default function ClientPage() {
           </div>
         )}
 
-        {/* Filtres interactifs */}
+        {/* Filtres interactifs dynamiques */}
         <div className="mb-10 flex flex-wrap gap-3">
-          {CATEGORIES.map((cat) => {
+          {categoriesFiltre.map((cat) => {
             const count =
               cat.key === "Tous"
                 ? produits.length
@@ -223,7 +240,10 @@ export default function ClientPage() {
               <button
                 key={cat.key}
                 type="button"
-                onClick={() => setFiltreActif(cat.key)}
+                onClick={() => {
+                  setFiltreActif(cat.key);
+                  setPage(1);
+                }}
                 className={`rounded-full px-5 py-2 text-sm font-medium transition-all duration-300 ${
                   filtreActif === cat.key
                     ? "bg-[#D4AF37] text-black shadow-[0_0_15px_rgba(212,175,55,0.4)]"
@@ -254,8 +274,9 @@ export default function ClientPage() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {produitsAffiches.map((produit) => (
+          <>
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {produitsPagines.map((produit) => (
               <div
                 key={produit.id}
                 className="group rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:border-[#D4AF37]/60 hover:shadow-[0_10px_30px_rgba(212,175,55,0.1)]"
@@ -321,9 +342,20 @@ export default function ClientPage() {
                     {produit.stock === 0 ? "Épuisé" : "Commander"}
                   </button>
                 </div>
-              </div>
-            ))}
-          </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-8 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
+              <Pagination
+                currentPage={currentPage}
+                totalItems={produitsAffiches.length}
+                pageSize={PRODUCTS_PER_PAGE}
+                onPageChange={setPage}
+                itemLabel="produit(s)"
+              />
+            </div>
+          </>
         )}
       </div>
 

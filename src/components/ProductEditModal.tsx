@@ -15,12 +15,14 @@ const BASE_CATEGORIES = [
 
 interface ProductEditModalProps {
   produit: Produit;
+  categories?: string[];
   onClose: () => void;
   onSaved: (updated: Produit) => Promise<void> | void;
 }
 
 export function ProductEditModal({
   produit,
+  categories: availableCategories,
   onClose,
   onSaved,
 }: ProductEditModalProps) {
@@ -32,9 +34,13 @@ export function ProductEditModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const categories = BASE_CATEGORIES.includes(produit.categorie)
-    ? BASE_CATEGORIES
-    : [produit.categorie, ...BASE_CATEGORIES];
+  const sourceCategories =
+    availableCategories && availableCategories.length > 0
+      ? availableCategories
+      : BASE_CATEGORIES;
+  const categories = sourceCategories.includes(produit.categorie)
+    ? sourceCategories
+    : [produit.categorie, ...sourceCategories];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

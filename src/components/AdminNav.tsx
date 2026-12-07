@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  BarChart3,
   Camera,
   LayoutDashboard,
   LogOut,
@@ -42,6 +43,12 @@ export function AdminNav({ nom, email, role }: AdminNavProps) {
       label: "Tableau de Bord",
       icon: LayoutDashboard,
       exact: true,
+    },
+    {
+      href: "/admin/rapports",
+      label: "Rapports",
+      icon: BarChart3,
+      exact: false,
     },
     {
       href: "/admin/depenses",

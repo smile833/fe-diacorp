@@ -1,14 +1,57 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { getCurrentUserWithRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+
+function parseDateParam(value: string, boundary: "start" | "end"): Date | null {
+  const trimmed = value.trim();
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmed);
+  const iso = isDateOnly
+    ? `${trimmed}T${boundary === "start" ? "00:00:00.000Z" : "23:59:59.999Z"}`
+    : trimmed;
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const statut = searchParams.get("statut")?.trim();
+    const debutRaw = searchParams.get("debut");
+    const finRaw = searchParams.get("fin");
+
+    const where: Prisma.CommandeWhereInput = {};
+    if (statut && statut !== "Tous") {
+      where.statut = statut;
+    }
+
+    const createdAtFilter: Prisma.DateTimeFilter = {};
+    if (debutRaw) {
+      const gte = parseDateParam(debutRaw, "start");
+      if (!gte) {
+        return NextResponse.json(
+          { error: "Paramètre 'debut' invalide (format attendu : YYYY-MM-DD)." },
+          { status: 400 }
+        );
+      }
+      createdAtFilter.gte = gte;
+    }
+    if (finRaw) {
+      const lte = parseDateParam(finRaw, "end");
+      if (!lte) {
+        return NextResponse.json(
+          { error: "Paramètre 'fin' invalide (format attendu : YYYY-MM-DD)." },
+          { status: 400 }
+        );
+      }
+      createdAtFilter.lte = lte;
+    }
+    if (createdAtFilter.gte || createdAtFilter.lte) {
+      where.createdAt = createdAtFilter;
+    }
 
     const commandes = await prisma.commande.findMany({
-      where: statut && statut !== "Tous" ? { statut } : undefined,
+      where,
       orderBy: { createdAt: "desc" },
     });
     return NextResponse.json(commandes);

@@ -5,7 +5,20 @@ async function main() {
   await prisma.commande.deleteMany()
   await prisma.depense.deleteMany()
   await prisma.produit.deleteMany()
+  await prisma.categorie.deleteMany()
   await prisma.client.deleteMany()
+
+  // Catégories dynamiques du catalogue
+  await prisma.categorie.createMany({
+    data: [
+      { nom: 'Chair' },
+      { nom: 'Poussin' },
+      { nom: 'Reproducteur' },
+      { nom: 'Œuf' },
+      { nom: 'Mil' },
+      { nom: 'Service' },
+    ],
+  })
 
   // Création de tous vos produits (Races et types)
   await prisma.produit.createMany({

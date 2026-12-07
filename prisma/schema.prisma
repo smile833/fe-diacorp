@@ -18,6 +18,12 @@ model Utilisateur {
   updatedAt  DateTime @updatedAt
 }
 
+model Categorie {
+  id        Int      @id @default(autoincrement())
+  nom       String   @unique
+  createdAt DateTime @default(now())
+}
+
 model Produit {
   id        Int     @id @default(autoincrement())
   nom       String
